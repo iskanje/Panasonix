@@ -223,20 +223,7 @@ private fun ConnectionScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Connect to Comfort Cloud", style = MaterialTheme.typography.headlineMedium)
-        Text(
-            "Sign-in opens Panasonic's secure browser page. This app never receives or stores your Panasonic password.",
-        )
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text("Status", style = MaterialTheme.typography.titleMedium)
-                Text(state.statusMessage)
-                state.errorMessage?.let { Text(it) }
-            }
-        }
+        Text("Sign in with the Comfort Cloud account your heat pump is registered to.")
         Button(
             onClick = onConnect,
             modifier = Modifier.fillMaxWidth(),
@@ -246,12 +233,21 @@ private fun ConnectionScreen(
                 if (state.connectionStatus == ConnectionStatus.AUTHENTICATING) {
                     "Restart sign-in"
                 } else {
-                    "Continue to Panasonic"
+                    "Sign in with Panasonic"
                 },
             )
         }
-        Text("If Android asks which app should open the sign-in callback, choose ${stringResource(R.string.app_name)}.")
-        Text("The heat pump must already be registered in Panasonic Comfort Cloud.")
+        signInStatusText(state)?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (state.errorMessage != null || state.connectionStatus == ConnectionStatus.ERROR) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
     }
 }
 

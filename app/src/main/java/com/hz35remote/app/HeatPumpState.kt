@@ -104,6 +104,12 @@ internal fun syncStatusLabel(status: SyncStatus): String = when (status) {
     SyncStatus.OFFLINE -> "Offline"
 }
 
+internal fun signInStatusText(state: HeatPumpUiState): String? = when (state.connectionStatus) {
+    ConnectionStatus.SIGNED_OUT -> state.errorMessage
+    ConnectionStatus.ERROR -> state.errorMessage ?: state.statusMessage
+    else -> state.statusMessage
+}
+
 data class HeatPumpUiState(
     val connectionStatus: ConnectionStatus = ConnectionStatus.SIGNED_OUT,
     val syncStatus: SyncStatus = SyncStatus.UNKNOWN,

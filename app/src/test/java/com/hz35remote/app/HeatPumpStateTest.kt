@@ -209,4 +209,28 @@ class HeatPumpStateTest {
         assertEquals("Online", syncStatusLabel(SyncStatus.ONLINE))
         assertEquals("Offline", syncStatusLabel(SyncStatus.OFFLINE))
     }
+
+    @Test
+    fun `sign-in status is hidden until sign-in starts or fails`() {
+        assertEquals(null, signInStatusText(HeatPumpUiState()))
+        assertEquals(
+            "Complete sign-in in your browser",
+            signInStatusText(
+                HeatPumpUiState(
+                    connectionStatus = ConnectionStatus.AUTHENTICATING,
+                    statusMessage = "Complete sign-in in your browser",
+                ),
+            ),
+        )
+        assertEquals(
+            "Panasonic sign-in was cancelled.",
+            signInStatusText(
+                HeatPumpUiState(
+                    connectionStatus = ConnectionStatus.ERROR,
+                    statusMessage = "Sign-in was not completed",
+                    errorMessage = "Panasonic sign-in was cancelled.",
+                ),
+            ),
+        )
+    }
 }
