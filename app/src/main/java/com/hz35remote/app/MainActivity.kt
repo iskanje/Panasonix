@@ -17,6 +17,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -28,9 +29,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
@@ -57,7 +62,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -174,19 +182,40 @@ private fun HeatPumpApp(
         topBar = {
             TopAppBar(
                 title = {
-                    if (state.isConnected) {
-                        Column {
-                            Text(state.deviceName)
-                            Text(state.model, style = MaterialTheme.typography.labelSmall)
-                        }
-                    } else {
-                        Text(stringResource(R.string.app_name))
-                    }
+                    Text(if (state.isConnected) state.deviceName else stringResource(R.string.app_name))
                 },
                 actions = {
                     if (state.isConnected) {
-                        TextButton(onClick = onDisconnect) {
-                            Text("Sign out")
+                        var menuExpanded by remember { mutableStateOf(false) }
+                        Switch(
+                            checked = state.isPoweredOn,
+                            onCheckedChange = { onAction(HeatPumpAction.TogglePower) },
+                            modifier = Modifier.semantics { contentDescription = "Power" },
+                        )
+                        Box {
+                            IconButton(onClick = { menuExpanded = true }) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_more_vert),
+                                    contentDescription = "More options",
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(state.model) },
+                                    onClick = {},
+                                    enabled = false,
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Sign out") },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onDisconnect()
+                                    },
+                                )
+                            }
                         }
                     }
                 },
