@@ -37,7 +37,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -60,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
@@ -400,10 +400,7 @@ private fun HeatPumpControls(
             onAction = onAction,
         )
 
-        ControlSection(
-            title = "Mode",
-            supportingText = if (state.isPoweredOn) "One tap to switch" else "Select a mode to start",
-        ) {
+        ControlSection(title = "Mode") {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 OperatingMode.entries
                     .sortedBy { modeOrder(it) }
@@ -430,14 +427,7 @@ private fun HeatPumpControls(
             }
         }
 
-        ControlSection(
-            title = "Fan speed",
-            supportingText = if (displayedFanSpeed == FanSpeed.AUTO) {
-                "Automatic"
-            } else {
-                "Level ${displayedFanSpeed.label}"
-            },
-        ) {
+        ControlSection(title = "Fan") {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 fanSpeedDisplayOrder.forEachIndexed { index, speed ->
                     SegmentedButton(
@@ -463,11 +453,16 @@ private fun HeatPumpControls(
             }
         }
 
-        OutlinedButton(
+        TextButton(
             onClick = { moreExpanded = !moreExpanded },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.align(Alignment.CenterHorizontally),
         ) {
             Text(if (moreExpanded) "Less" else "More")
+            Icon(
+                painter = painterResource(R.drawable.ic_expand_more),
+                contentDescription = null,
+                modifier = Modifier.rotate(if (moreExpanded) 180f else 0f),
+            )
         }
 
         AnimatedVisibility(
@@ -476,10 +471,7 @@ private fun HeatPumpControls(
             exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                ControlSection(
-                    title = "Air direction",
-                    supportingText = "Vertical and horizontal",
-                ) {
+                ControlSection(title = "Air direction") {
                     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(16.dp),
@@ -797,20 +789,14 @@ private fun TemperatureHero(
 @Composable
 private fun ControlSection(
     title: String,
-    supportingText: String? = null,
     content: @Composable () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            supportingText?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall)
-            }
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         content()
     }
 }
