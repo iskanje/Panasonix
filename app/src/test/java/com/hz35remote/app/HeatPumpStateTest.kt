@@ -204,9 +204,44 @@ class HeatPumpStateTest {
     }
 
     @Test
-    fun `sync indicator distinguishes cached checking online and offline states`() {
-        assertEquals("Checking connection", syncStatusLabel(SyncStatus.CHECKING))
-        assertEquals("Online", syncStatusLabel(SyncStatus.ONLINE))
-        assertEquals("Offline", syncStatusLabel(SyncStatus.OFFLINE))
+    fun `status line shows update time and flags offline state`() {
+        assertEquals("Updated 12:04", syncStatusLine(SyncStatus.ONLINE, "12:04"))
+        assertEquals("Updated 12:04", syncStatusLine(SyncStatus.CHECKING, "12:04"))
+        assertEquals("Connecting…", syncStatusLine(SyncStatus.CHECKING, null))
+        assertEquals("Offline · last update 11:58", syncStatusLine(SyncStatus.OFFLINE, "11:58"))
+        assertEquals("Offline", syncStatusLine(SyncStatus.OFFLINE, null))
+        assertEquals("", syncStatusLine(SyncStatus.UNKNOWN, null))
+    }
+
+    @Test
+    fun `sign-in status is hidden until sign-in starts or fails`() {
+        assertEquals(null, signInStatusText(HeatPumpUiState()))
+        assertEquals(
+            "Complete sign-in in your browser",
+            signInStatusText(
+                HeatPumpUiState(
+                    connectionStatus = ConnectionStatus.AUTHENTICATING,
+                    statusMessage = "Complete sign-in in your browser",
+                ),
+            ),
+        )
+        assertEquals(
+            "Panasonic sign-in was cancelled.",
+            signInStatusText(
+                HeatPumpUiState(
+                    connectionStatus = ConnectionStatus.ERROR,
+                    statusMessage = "Sign-in was not completed",
+                    errorMessage = "Panasonic sign-in was cancelled.",
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `conditions line joins available values and capitalizes the first`() {
+        assertEquals("Heating · room 21° · outside 5°", conditionsLine("Heating", "21", "5"))
+        assertEquals("Room 21° · outside -3.5°", conditionsLine(null, "21", "-3.5"))
+        assertEquals("Heating", conditionsLine("Heating", null, null))
+        assertEquals("", conditionsLine(null, null, null))
     }
 }

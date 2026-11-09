@@ -17,22 +17,26 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -43,7 +47,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -53,11 +59,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -174,19 +184,40 @@ private fun HeatPumpApp(
         topBar = {
             TopAppBar(
                 title = {
-                    if (state.isConnected) {
-                        Column {
-                            Text(state.deviceName)
-                            Text(state.model, style = MaterialTheme.typography.labelSmall)
-                        }
-                    } else {
-                        Text(stringResource(R.string.app_name))
-                    }
+                    Text(if (state.isConnected) state.deviceName else stringResource(R.string.app_name))
                 },
                 actions = {
                     if (state.isConnected) {
-                        TextButton(onClick = onDisconnect) {
-                            Text("Sign out")
+                        var menuExpanded by remember { mutableStateOf(false) }
+                        Switch(
+                            checked = state.isPoweredOn,
+                            onCheckedChange = { onAction(HeatPumpAction.TogglePower) },
+                            modifier = Modifier.semantics { contentDescription = "Power" },
+                        )
+                        Box {
+                            IconButton(onClick = { menuExpanded = true }) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_more_vert),
+                                    contentDescription = "More options",
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(state.model) },
+                                    onClick = {},
+                                    enabled = false,
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Sign out") },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onDisconnect()
+                                    },
+                                )
+                            }
                         }
                     }
                 },
@@ -194,12 +225,20 @@ private fun HeatPumpApp(
         },
     ) { innerPadding ->
         if (state.isConnected) {
-            HeatPumpControls(
-                state = state,
-                onAction = onAction,
-                onRefresh = onRefresh,
+            var refreshRequested by remember { mutableStateOf(false) }
+            LaunchedEffect(state.isRefreshing) {
+                if (!state.isRefreshing) refreshRequested = false
+            }
+            PullToRefreshBox(
+                isRefreshing = refreshRequested && state.isRefreshing,
+                onRefresh = {
+                    refreshRequested = true
+                    onRefresh()
+                },
                 modifier = Modifier.padding(innerPadding),
-            )
+            ) {
+                HeatPumpControls(state = state, onAction = onAction)
+            }
         } else {
             ConnectionScreen(
                 state = state,
@@ -223,20 +262,7 @@ private fun ConnectionScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Connect to Comfort Cloud", style = MaterialTheme.typography.headlineMedium)
-        Text(
-            "Sign-in opens Panasonic's secure browser page. This app never receives or stores your Panasonic password.",
-        )
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text("Status", style = MaterialTheme.typography.titleMedium)
-                Text(state.statusMessage)
-                state.errorMessage?.let { Text(it) }
-            }
-        }
+        Text("Sign in with the Comfort Cloud account your heat pump is registered to.")
         Button(
             onClick = onConnect,
             modifier = Modifier.fillMaxWidth(),
@@ -246,12 +272,21 @@ private fun ConnectionScreen(
                 if (state.connectionStatus == ConnectionStatus.AUTHENTICATING) {
                     "Restart sign-in"
                 } else {
-                    "Continue to Panasonic"
+                    "Sign in with Panasonic"
                 },
             )
         }
-        Text("If Android asks which app should open the sign-in callback, choose ${stringResource(R.string.app_name)}.")
-        Text("The heat pump must already be registered in Panasonic Comfort Cloud.")
+        signInStatusText(state)?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (state.errorMessage != null || state.connectionStatus == ConnectionStatus.ERROR) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
     }
 }
 
@@ -260,7 +295,6 @@ private fun ConnectionScreen(
 private fun HeatPumpControls(
     state: HeatPumpUiState,
     onAction: (HeatPumpAction) -> Unit,
-    onRefresh: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var moreExpanded by rememberSaveable { mutableStateOf(false) }
@@ -356,22 +390,17 @@ private fun HeatPumpControls(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        StatusCard(
+        TemperatureHero(
             state = state,
-            onPowerChange = { onAction(HeatPumpAction.TogglePower) },
-            onRefresh = onRefresh,
+            showTemperature = displayedMode != OperatingMode.FAN,
+            displayedTemperature = displayedTemperature,
+            temperatureIsPending = temperatureIsPending,
+            canAdjustTemperature = canAdjustTemperature,
+            pendingPulseAlpha = pendingPulseAlpha,
+            onAction = onAction,
         )
 
-        state.errorMessage?.let { message ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Text(message, modifier = Modifier.padding(16.dp))
-            }
-        }
-
-        ControlSection(
-            title = "Mode",
-            supportingText = if (state.isPoweredOn) "One tap to switch" else "Select a mode to start",
-        ) {
+        ControlSection(title = "Mode") {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 OperatingMode.entries
                     .sortedBy { modeOrder(it) }
@@ -398,60 +427,7 @@ private fun HeatPumpControls(
             }
         }
 
-        if (displayedMode != OperatingMode.FAN) {
-            ControlSection(
-                title = "Target temperature",
-                supportingText = "${formatTemperature(state.minimumTargetTemperature)}–" +
-                    "${formatTemperature(state.maximumTargetTemperature)} °C",
-            ) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Button(
-                            onClick = { onAction(HeatPumpAction.DecreaseTemperature) },
-                            enabled = canAdjustTemperature &&
-                                displayedTemperature > state.minimumTargetTemperature,
-                        ) {
-                            Text("−")
-                        }
-                        Text(
-                            text = "${formatTemperature(displayedTemperature)} °C",
-                            modifier = Modifier.alpha(
-                                if (temperatureIsPending) pendingPulseAlpha else 1f,
-                            ),
-                            style = MaterialTheme.typography.headlineMedium,
-                        )
-                        Button(
-                            onClick = { onAction(HeatPumpAction.IncreaseTemperature) },
-                            enabled = canAdjustTemperature &&
-                                displayedTemperature < state.maximumTargetTemperature,
-                        ) {
-                            Text("+")
-                        }
-                    }
-                }
-            }
-        }
-
-        ControlSection(
-            title = "Fan speed",
-            supportingText = if (displayedFanSpeed == FanSpeed.AUTO) {
-                "Automatic"
-            } else {
-                "Level ${displayedFanSpeed.label}"
-            },
-        ) {
+        ControlSection(title = "Fan") {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 fanSpeedDisplayOrder.forEachIndexed { index, speed ->
                     SegmentedButton(
@@ -477,11 +453,16 @@ private fun HeatPumpControls(
             }
         }
 
-        OutlinedButton(
+        TextButton(
             onClick = { moreExpanded = !moreExpanded },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.align(Alignment.CenterHorizontally),
         ) {
             Text(if (moreExpanded) "Less" else "More")
+            Icon(
+                painter = painterResource(R.drawable.ic_expand_more),
+                contentDescription = null,
+                modifier = Modifier.rotate(if (moreExpanded) 180f else 0f),
+            )
         }
 
         AnimatedVisibility(
@@ -490,10 +471,7 @@ private fun HeatPumpControls(
             exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                ControlSection(
-                    title = "Air direction",
-                    supportingText = "Vertical and horizontal",
-                ) {
+                ControlSection(title = "Air direction") {
                     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(16.dp),
@@ -723,143 +701,102 @@ private fun AdvancedToggleRow(
 }
 
 @Composable
-private fun StatusCard(
+private fun TemperatureHero(
     state: HeatPumpUiState,
-    onPowerChange: () -> Unit,
-    onRefresh: () -> Unit,
+    showTemperature: Boolean,
+    displayedTemperature: Double,
+    temperatureIsPending: Boolean,
+    canAdjustTemperature: Boolean,
+    pendingPulseAlpha: Float,
+    onAction: (HeatPumpAction) -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        ),
+    val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+        Text(
+            text = conditionsLine(
+                operation = if (state.isPoweredOn) operationLabel(state) else null,
+                room = state.roomTemperature?.let(::formatTemperature),
+                outside = state.outsideTemperature?.let(::formatTemperature),
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = secondaryColor,
+        )
+        if (!state.isPoweredOn) {
+            Text("Off", style = MaterialTheme.typography.displayLarge)
+        } else if (showTemperature) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                FilledTonalIconButton(
+                    onClick = { onAction(HeatPumpAction.DecreaseTemperature) },
+                    enabled = canAdjustTemperature &&
+                        displayedTemperature > state.minimumTargetTemperature,
+                    modifier = Modifier.size(56.dp),
                 ) {
-                    Text(
-                        text = "●",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = when (state.syncStatus) {
-                            SyncStatus.ONLINE -> OnlineIndicatorGreen
-                            SyncStatus.OFFLINE -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.6f)
-                        },
-                    )
-                    Text(
-                        text = syncStatusLabel(state.syncStatus),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
+                    Text("−", style = MaterialTheme.typography.headlineSmall)
                 }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Text(
+                    text = "${formatTemperature(displayedTemperature)}°",
+                    modifier = Modifier
+                        .widthIn(min = 136.dp)
+                        .alpha(if (temperatureIsPending) pendingPulseAlpha else 1f),
+                    style = MaterialTheme.typography.displayLarge,
+                    textAlign = TextAlign.Center,
+                )
+                FilledTonalIconButton(
+                    onClick = { onAction(HeatPumpAction.IncreaseTemperature) },
+                    enabled = canAdjustTemperature &&
+                        displayedTemperature < state.maximumTargetTemperature,
+                    modifier = Modifier.size(56.dp),
                 ) {
-                    Text(if (state.isPoweredOn) "On" else "Off")
-                    Switch(
-                        checked = state.isPoweredOn,
-                        onCheckedChange = { onPowerChange() },
-                    )
+                    Text("+", style = MaterialTheme.typography.headlineSmall)
                 }
             }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Current state", style = MaterialTheme.typography.labelMedium)
-                    Text(
-                        text = if (state.isPoweredOn) operationLabel(state) else "Off",
-                        style = MaterialTheme.typography.headlineLarge,
-                    )
-                    Text(
-                        text = state.roomTemperature?.let { "Room ${formatTemperature(it)} °C" }
-                            ?: "Room temperature unavailable",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    state.outsideTemperature?.let {
-                        Text("Outside ${formatTemperature(it)} °C")
-                    }
-                }
-
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        if (state.mode == OperatingMode.FAN) "Fan speed" else "Target",
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    Text(
-                        text = if (state.mode == OperatingMode.FAN) {
-                            state.fanSpeed.label
-                        } else {
-                            "${formatTemperature(state.targetTemperature)}°"
-                        },
-                        style = MaterialTheme.typography.headlineMedium,
-                    )
-                }
-            }
-
-            HorizontalDivider()
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column {
-                    Text(state.statusMessage, style = MaterialTheme.typography.labelMedium)
-                    state.lastUpdatedEpochMillis?.let { timestamp ->
-                        Text(
-                            "Last confirmed ${formatTime(timestamp)}",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-                TextButton(
-                    onClick = onRefresh,
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
-                ) {
-                    Text("Refresh")
-                }
-            }
+        }
+        val statusLine = syncStatusLine(
+            status = state.syncStatus,
+            lastUpdated = state.lastUpdatedEpochMillis?.let(::formatTime),
+        )
+        if (statusLine.isNotEmpty()) {
+            Text(
+                text = statusLine,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (state.syncStatus == SyncStatus.OFFLINE) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    secondaryColor
+                },
+            )
+        }
+        state.errorMessage?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
 
-private val OnlineIndicatorGreen = Color(0xFF006D3C)
-
 @Composable
 private fun ControlSection(
     title: String,
-    supportingText: String? = null,
     content: @Composable () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            supportingText?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall)
-            }
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         content()
     }
 }

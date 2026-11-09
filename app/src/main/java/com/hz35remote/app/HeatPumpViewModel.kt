@@ -100,6 +100,7 @@ class HeatPumpViewModel(
         if (refreshJob?.isActive == true || uiState.isBusy || uiState.pendingAction != null) return
         uiState = uiState.copy(
             isBusy = blockUntilConnected,
+            isRefreshing = true,
             statusMessage = if (uiState.isConnected) "Updating status…" else "Restoring Comfort Cloud session…",
             errorMessage = null,
         )
@@ -209,6 +210,7 @@ class HeatPumpViewModel(
         uiState = uiState.copy(
             connectionStatus = ConnectionStatus.ERROR,
             isBusy = false,
+            isRefreshing = false,
             pendingAction = null,
             statusMessage = "Comfort Cloud connection failed",
             errorMessage = error.userMessage(),
@@ -223,6 +225,7 @@ class HeatPumpViewModel(
         uiState = uiState.copy(
             syncStatus = SyncStatus.OFFLINE,
             isBusy = false,
+            isRefreshing = false,
             pendingAction = null,
             statusMessage = "Offline — showing last confirmed status",
             errorMessage = error.userMessage(),

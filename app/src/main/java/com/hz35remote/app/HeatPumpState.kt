@@ -97,12 +97,23 @@ enum class SyncStatus {
     OFFLINE,
 }
 
-internal fun syncStatusLabel(status: SyncStatus): String = when (status) {
-    SyncStatus.UNKNOWN -> "Connection unknown"
-    SyncStatus.CHECKING -> "Checking connection"
-    SyncStatus.ONLINE -> "Online"
-    SyncStatus.OFFLINE -> "Offline"
+internal fun syncStatusLine(status: SyncStatus, lastUpdated: String?): String = when {
+    status == SyncStatus.OFFLINE -> lastUpdated?.let { "Offline · last update $it" } ?: "Offline"
+    lastUpdated != null -> "Updated $lastUpdated"
+    status == SyncStatus.CHECKING -> "Connecting…"
+    else -> ""
 }
+
+internal fun signInStatusText(state: HeatPumpUiState): String? = when (state.connectionStatus) {
+    ConnectionStatus.SIGNED_OUT -> state.errorMessage
+    ConnectionStatus.ERROR -> state.errorMessage ?: state.statusMessage
+    else -> state.statusMessage
+}
+
+internal fun conditionsLine(operation: String?, room: String?, outside: String?): String =
+    listOfNotNull(operation, room?.let { "room $it°" }, outside?.let { "outside $it°" })
+        .joinToString(" · ")
+        .replaceFirstChar { it.uppercase() }
 
 data class HeatPumpUiState(
     val connectionStatus: ConnectionStatus = ConnectionStatus.SIGNED_OUT,
@@ -128,6 +139,7 @@ data class HeatPumpUiState(
     val isFireplaceOn: Boolean = false,
     val isMaintenanceHeating: Boolean = false,
     val isBusy: Boolean = false,
+    val isRefreshing: Boolean = false,
     val pendingAction: HeatPumpAction? = null,
     val pendingTargetTemperature: Double? = null,
     val statusMessage: String = "Not connected",
