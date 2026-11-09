@@ -97,13 +97,6 @@ enum class SyncStatus {
     OFFLINE,
 }
 
-internal fun syncStatusLabel(status: SyncStatus): String = when (status) {
-    SyncStatus.UNKNOWN -> "Connection unknown"
-    SyncStatus.CHECKING -> "Checking connection"
-    SyncStatus.ONLINE -> "Online"
-    SyncStatus.OFFLINE -> "Offline"
-}
-
 internal fun syncStatusLine(status: SyncStatus, lastUpdated: String?): String = when {
     status == SyncStatus.OFFLINE -> lastUpdated?.let { "Offline · last update $it" } ?: "Offline"
     lastUpdated != null -> "Updated $lastUpdated"

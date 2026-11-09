@@ -29,11 +29,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -51,7 +48,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -61,7 +60,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
@@ -227,12 +225,20 @@ private fun HeatPumpApp(
         },
     ) { innerPadding ->
         if (state.isConnected) {
-            HeatPumpControls(
-                state = state,
-                onAction = onAction,
-                onRefresh = onRefresh,
+            var refreshRequested by remember { mutableStateOf(false) }
+            LaunchedEffect(state.isRefreshing) {
+                if (!state.isRefreshing) refreshRequested = false
+            }
+            PullToRefreshBox(
+                isRefreshing = refreshRequested && state.isRefreshing,
+                onRefresh = {
+                    refreshRequested = true
+                    onRefresh()
+                },
                 modifier = Modifier.padding(innerPadding),
-            )
+            ) {
+                HeatPumpControls(state = state, onAction = onAction)
+            }
         } else {
             ConnectionScreen(
                 state = state,
@@ -289,7 +295,6 @@ private fun ConnectionScreen(
 private fun HeatPumpControls(
     state: HeatPumpUiState,
     onAction: (HeatPumpAction) -> Unit,
-    onRefresh: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var moreExpanded by rememberSaveable { mutableStateOf(false) }
@@ -385,18 +390,6 @@ private fun HeatPumpControls(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        StatusCard(
-            state = state,
-            onPowerChange = { onAction(HeatPumpAction.TogglePower) },
-            onRefresh = onRefresh,
-        )
-
-        state.errorMessage?.let { message ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Text(message, modifier = Modifier.padding(16.dp))
-            }
-        }
-
         TemperatureHero(
             state = state,
             showTemperature = displayedMode != OperatingMode.FAN,
@@ -800,127 +793,6 @@ private fun TemperatureHero(
         }
     }
 }
-
-@Composable
-private fun StatusCard(
-    state: HeatPumpUiState,
-    onPowerChange: () -> Unit,
-    onRefresh: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        ),
-    ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "●",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = when (state.syncStatus) {
-                            SyncStatus.ONLINE -> OnlineIndicatorGreen
-                            SyncStatus.OFFLINE -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.6f)
-                        },
-                    )
-                    Text(
-                        text = syncStatusLabel(state.syncStatus),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(if (state.isPoweredOn) "On" else "Off")
-                    Switch(
-                        checked = state.isPoweredOn,
-                        onCheckedChange = { onPowerChange() },
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Current state", style = MaterialTheme.typography.labelMedium)
-                    Text(
-                        text = if (state.isPoweredOn) operationLabel(state) else "Off",
-                        style = MaterialTheme.typography.headlineLarge,
-                    )
-                    Text(
-                        text = state.roomTemperature?.let { "Room ${formatTemperature(it)} °C" }
-                            ?: "Room temperature unavailable",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    state.outsideTemperature?.let {
-                        Text("Outside ${formatTemperature(it)} °C")
-                    }
-                }
-
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        if (state.mode == OperatingMode.FAN) "Fan speed" else "Target",
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    Text(
-                        text = if (state.mode == OperatingMode.FAN) {
-                            state.fanSpeed.label
-                        } else {
-                            "${formatTemperature(state.targetTemperature)}°"
-                        },
-                        style = MaterialTheme.typography.headlineMedium,
-                    )
-                }
-            }
-
-            HorizontalDivider()
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column {
-                    Text(state.statusMessage, style = MaterialTheme.typography.labelMedium)
-                    state.lastUpdatedEpochMillis?.let { timestamp ->
-                        Text(
-                            "Last confirmed ${formatTime(timestamp)}",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-                TextButton(
-                    onClick = onRefresh,
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
-                ) {
-                    Text("Refresh")
-                }
-            }
-        }
-    }
-}
-
-private val OnlineIndicatorGreen = Color(0xFF006D3C)
 
 @Composable
 private fun ControlSection(

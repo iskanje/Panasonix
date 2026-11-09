@@ -204,13 +204,6 @@ class HeatPumpStateTest {
     }
 
     @Test
-    fun `sync indicator distinguishes cached checking online and offline states`() {
-        assertEquals("Checking connection", syncStatusLabel(SyncStatus.CHECKING))
-        assertEquals("Online", syncStatusLabel(SyncStatus.ONLINE))
-        assertEquals("Offline", syncStatusLabel(SyncStatus.OFFLINE))
-    }
-
-    @Test
     fun `status line shows update time and flags offline state`() {
         assertEquals("Updated 12:04", syncStatusLine(SyncStatus.ONLINE, "12:04"))
         assertEquals("Updated 12:04", syncStatusLine(SyncStatus.CHECKING, "12:04"))
