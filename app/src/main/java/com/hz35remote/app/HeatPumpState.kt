@@ -128,6 +128,7 @@ data class HeatPumpUiState(
     val isFireplaceOn: Boolean = false,
     val isMaintenanceHeating: Boolean = false,
     val isBusy: Boolean = false,
+    val isRefreshing: Boolean = false,
     val pendingAction: HeatPumpAction? = null,
     val pendingTargetTemperature: Double? = null,
     val statusMessage: String = "Not connected",

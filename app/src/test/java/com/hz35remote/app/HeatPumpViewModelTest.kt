@@ -149,6 +149,31 @@ class HeatPumpViewModelTest {
         }
     }
 
+    @Test
+    fun `refresh is reported until the new status arrives`() = runTest(dispatcher) {
+        val model = viewModel()
+        `when`(client.refreshSnapshot()).thenReturn(snapshot(23.0))
+
+        model.refresh()
+
+        assertTrue(model.uiState.isRefreshing)
+        advanceUntilIdle()
+        assertFalse(model.uiState.isRefreshing)
+        assertEquals(23.0, model.uiState.targetTemperature, 0.0)
+    }
+
+    @Test
+    fun `failed refresh stops reporting progress`() = runTest(dispatcher) {
+        val model = viewModel()
+        `when`(client.refreshSnapshot()).thenThrow(IllegalStateException("No network"))
+
+        model.refresh()
+        advanceUntilIdle()
+
+        assertFalse(model.uiState.isRefreshing)
+        assertEquals(SyncStatus.OFFLINE, model.uiState.syncStatus)
+    }
+
     private suspend fun viewModel(temperature: Double = 20.0, maintenance: Boolean = false): HeatPumpViewModel {
         `when`(client.cachedSnapshot).thenReturn(snapshot(temperature, maintenance))
         for (target in 8..30) {
