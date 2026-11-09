@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -33,6 +35,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,6 +69,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -393,6 +397,16 @@ private fun HeatPumpControls(
             }
         }
 
+        TemperatureHero(
+            state = state,
+            showTemperature = displayedMode != OperatingMode.FAN,
+            displayedTemperature = displayedTemperature,
+            temperatureIsPending = temperatureIsPending,
+            canAdjustTemperature = canAdjustTemperature,
+            pendingPulseAlpha = pendingPulseAlpha,
+            onAction = onAction,
+        )
+
         ControlSection(
             title = "Mode",
             supportingText = if (state.isPoweredOn) "One tap to switch" else "Select a mode to start",
@@ -420,52 +434,6 @@ private fun HeatPumpControls(
                             label = { Text(mode.label) },
                         )
                     }
-            }
-        }
-
-        if (displayedMode != OperatingMode.FAN) {
-            ControlSection(
-                title = "Target temperature",
-                supportingText = "${formatTemperature(state.minimumTargetTemperature)}–" +
-                    "${formatTemperature(state.maximumTargetTemperature)} °C",
-            ) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Button(
-                            onClick = { onAction(HeatPumpAction.DecreaseTemperature) },
-                            enabled = canAdjustTemperature &&
-                                displayedTemperature > state.minimumTargetTemperature,
-                        ) {
-                            Text("−")
-                        }
-                        Text(
-                            text = "${formatTemperature(displayedTemperature)} °C",
-                            modifier = Modifier.alpha(
-                                if (temperatureIsPending) pendingPulseAlpha else 1f,
-                            ),
-                            style = MaterialTheme.typography.headlineMedium,
-                        )
-                        Button(
-                            onClick = { onAction(HeatPumpAction.IncreaseTemperature) },
-                            enabled = canAdjustTemperature &&
-                                displayedTemperature < state.maximumTargetTemperature,
-                        ) {
-                            Text("+")
-                        }
-                    }
-                }
             }
         }
 
@@ -744,6 +712,92 @@ private fun AdvancedToggleRow(
             onCheckedChange = { onToggle() },
             enabled = enabled,
         )
+    }
+}
+
+@Composable
+private fun TemperatureHero(
+    state: HeatPumpUiState,
+    showTemperature: Boolean,
+    displayedTemperature: Double,
+    temperatureIsPending: Boolean,
+    canAdjustTemperature: Boolean,
+    pendingPulseAlpha: Float,
+    onAction: (HeatPumpAction) -> Unit,
+) {
+    val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = conditionsLine(
+                operation = if (state.isPoweredOn) operationLabel(state) else null,
+                room = state.roomTemperature?.let(::formatTemperature),
+                outside = state.outsideTemperature?.let(::formatTemperature),
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = secondaryColor,
+        )
+        if (!state.isPoweredOn) {
+            Text("Off", style = MaterialTheme.typography.displayLarge)
+        } else if (showTemperature) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilledTonalIconButton(
+                    onClick = { onAction(HeatPumpAction.DecreaseTemperature) },
+                    enabled = canAdjustTemperature &&
+                        displayedTemperature > state.minimumTargetTemperature,
+                    modifier = Modifier.size(56.dp),
+                ) {
+                    Text("−", style = MaterialTheme.typography.headlineSmall)
+                }
+                Text(
+                    text = "${formatTemperature(displayedTemperature)}°",
+                    modifier = Modifier
+                        .widthIn(min = 136.dp)
+                        .alpha(if (temperatureIsPending) pendingPulseAlpha else 1f),
+                    style = MaterialTheme.typography.displayLarge,
+                    textAlign = TextAlign.Center,
+                )
+                FilledTonalIconButton(
+                    onClick = { onAction(HeatPumpAction.IncreaseTemperature) },
+                    enabled = canAdjustTemperature &&
+                        displayedTemperature < state.maximumTargetTemperature,
+                    modifier = Modifier.size(56.dp),
+                ) {
+                    Text("+", style = MaterialTheme.typography.headlineSmall)
+                }
+            }
+        }
+        val statusLine = syncStatusLine(
+            status = state.syncStatus,
+            lastUpdated = state.lastUpdatedEpochMillis?.let(::formatTime),
+        )
+        if (statusLine.isNotEmpty()) {
+            Text(
+                text = statusLine,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (state.syncStatus == SyncStatus.OFFLINE) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    secondaryColor
+                },
+            )
+        }
+        state.errorMessage?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
