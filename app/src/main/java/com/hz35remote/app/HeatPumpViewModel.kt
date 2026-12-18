@@ -20,6 +20,8 @@ class HeatPumpViewModel(
 ) : ViewModel() {
     private val initialSnapshot = client.cachedSnapshot
     private var refreshJob: Job? = null
+    private var isProcessingCommands = false
+    private var activeCommand: PendingHeatPumpCommand? = null
     private var lastSuccessfulNetworkSyncAt = 0L
 
     var uiState by mutableStateOf(
@@ -120,57 +122,51 @@ class HeatPumpViewModel(
 
     fun send(action: HeatPumpAction) {
         val current = uiState
-        val isTemperatureAction = action == HeatPumpAction.IncreaseTemperature ||
-            action == HeatPumpAction.DecreaseTemperature
-        val isAdjustingTemperature = isTemperatureAction && current.pendingTargetTemperature != null
-        if (!current.isConnected ||
-            ((current.isBusy || current.pendingAction != null) && !isAdjustingTemperature)
+        if (!current.isConnected || (current.isBusy && current.pendingCommands.isEmpty())) return
+        val displayed = current.withPendingCommands()
+        val command = PendingHeatPumpCommand(action, controlParameters(displayed, action))
+        if (command.isTemperatureAdjustment &&
+            command.parameters["temperatureSet"]?.toDouble() == displayed.targetTemperature
         ) return
-        val parameters = controlParameters(
-            current.copy(targetTemperature = current.pendingTargetTemperature ?: current.targetTemperature),
-            action,
-        )
-        val pendingTemperature = if (isTemperatureAction) parameters["temperatureSet"]?.toDouble() else null
-        if (isTemperatureAction &&
-            pendingTemperature == (current.pendingTargetTemperature ?: current.targetTemperature)
-        ) return
-        if (isAdjustingTemperature) {
-            uiState = current.copy(pendingAction = action, pendingTargetTemperature = pendingTemperature)
-            return
+
+        var commands = current.pendingCommands
+        val last = commands.lastOrNull()
+        if (command.isTemperatureAdjustment && last?.isTemperatureAdjustment == true && last !== activeCommand) {
+            commands = commands.dropLast(1)
+            val previousTarget = current.copy(pendingCommands = commands).withPendingCommands().targetTemperature
+            if (command.parameters["temperatureSet"]?.toDouble() != previousTarget) {
+                commands = commands + command
+            }
+        } else {
+            commands = commands + command
         }
         refreshJob?.cancel()
         refreshJob = null
         uiState = current.copy(
-            isBusy = true,
-            pendingAction = action,
-            pendingTargetTemperature = pendingTemperature,
-            statusMessage = actionDescription(action),
+            isBusy = commands.isNotEmpty(),
+            pendingCommands = commands,
+            statusMessage = if (commands.isEmpty()) "No pending commands" else pendingCommandMessage(commands),
             errorMessage = null,
         )
+        if (isProcessingCommands) return
+        isProcessingCommands = true
         viewModelScope.launch {
             try {
-                var nextParameters = if (isTemperatureAction) {
-                    delay(TEMPERATURE_ADJUSTMENT_DELAY_MILLIS)
-                    mapOf("temperatureSet" to (uiState.pendingTargetTemperature ?: pendingTemperature!!))
-                } else {
-                    parameters
-                }
-                while (true) {
-                    val snapshot = client.sendControl(nextParameters)
-                    val latestTemperature = uiState.pendingTargetTemperature
-                    val latestAction = uiState.pendingAction
+                while (uiState.pendingCommands.isNotEmpty()) {
+                    if (uiState.pendingCommands.first().isTemperatureAdjustment) {
+                        delay(TEMPERATURE_ADJUSTMENT_DELAY_MILLIS)
+                    }
+                    val next = uiState.pendingCommands.firstOrNull() ?: break
+                    activeCommand = next
+                    val snapshot = client.sendControl(next.parameters)
+                    val remaining = uiState.pendingCommands.drop(1)
                     showNetworkSnapshot(snapshot, "Command confirmed")
-                    if (latestTemperature == null ||
-                        latestTemperature == nextParameters["temperatureSet"]?.toDouble()
-                    ) break
-                    // Keep the latest selection visible while the next command is sent.
                     uiState = uiState.copy(
-                        isBusy = true,
-                        pendingAction = latestAction,
-                        pendingTargetTemperature = latestTemperature,
-                        statusMessage = "Changing temperature…",
+                        isBusy = remaining.isNotEmpty(),
+                        pendingCommands = remaining,
+                        statusMessage = if (remaining.isEmpty()) "Command confirmed" else pendingCommandMessage(remaining),
                     )
-                    nextParameters = mapOf("temperatureSet" to latestTemperature)
+                    activeCommand = null
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -178,14 +174,23 @@ class HeatPumpViewModel(
                 uiState = uiState.copy(
                     syncStatus = SyncStatus.OFFLINE,
                     isBusy = false,
-                    pendingAction = null,
-                    pendingTargetTemperature = null,
-                    statusMessage = "Command not confirmed",
+                    pendingCommands = emptyList(),
+                    statusMessage = "Command not confirmed — remaining commands cleared",
                     errorMessage = error.userMessage(),
                 )
+            } finally {
+                activeCommand = null
+                isProcessingCommands = false
             }
         }
     }
+
+    private fun pendingCommandMessage(commands: List<PendingHeatPumpCommand>): String =
+        actionDescription(commands.first().action) + if (commands.size > 1) {
+            " (${commands.size - 1} queued)"
+        } else {
+            ""
+        }
 
     fun disconnect() {
         if (uiState.isBusy) return
@@ -211,7 +216,7 @@ class HeatPumpViewModel(
             connectionStatus = ConnectionStatus.ERROR,
             isBusy = false,
             isRefreshing = false,
-            pendingAction = null,
+            pendingCommands = emptyList(),
             statusMessage = "Comfort Cloud connection failed",
             errorMessage = error.userMessage(),
         )
@@ -226,7 +231,7 @@ class HeatPumpViewModel(
             syncStatus = SyncStatus.OFFLINE,
             isBusy = false,
             isRefreshing = false,
-            pendingAction = null,
+            pendingCommands = emptyList(),
             statusMessage = "Offline — showing last confirmed status",
             errorMessage = error.userMessage(),
         )

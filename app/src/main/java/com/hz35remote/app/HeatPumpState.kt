@@ -140,12 +140,18 @@ data class HeatPumpUiState(
     val isMaintenanceHeating: Boolean = false,
     val isBusy: Boolean = false,
     val isRefreshing: Boolean = false,
-    val pendingAction: HeatPumpAction? = null,
-    val pendingTargetTemperature: Double? = null,
+    val pendingCommands: List<PendingHeatPumpCommand> = emptyList(),
     val statusMessage: String = "Not connected",
     val errorMessage: String? = null,
     val lastUpdatedEpochMillis: Long? = null,
 ) {
+    val pendingAction: HeatPumpAction?
+        get() = pendingCommands.firstOrNull()?.action
+
+    val pendingTargetTemperature: Double?
+        get() = pendingCommands.lastOrNull { "temperatureSet" in it.parameters }
+            ?.parameters?.get("temperatureSet")?.toDouble()
+
     val isConnected: Boolean
         get() = connectionStatus == ConnectionStatus.CONNECTED
 
@@ -154,6 +160,68 @@ data class HeatPumpUiState(
 
     val maximumTargetTemperature: Double
         get() = if (isMaintenanceHeating) 15.0 else 30.0
+}
+
+data class PendingHeatPumpCommand(
+    val action: HeatPumpAction,
+    val parameters: Map<String, Number>,
+) {
+    val isTemperatureAdjustment: Boolean
+        get() = action == HeatPumpAction.IncreaseTemperature ||
+            action == HeatPumpAction.DecreaseTemperature
+}
+
+internal fun HeatPumpUiState.withPendingCommands(): HeatPumpUiState =
+    pendingCommands.fold(copy(pendingCommands = emptyList())) { state, command ->
+        state.withControlParameters(command.parameters)
+    }
+
+private fun HeatPumpUiState.withControlParameters(parameters: Map<String, Number>): HeatPumpUiState {
+    val poweredOn = parameters["operate"]?.toInt()?.let { it == 1 } ?: isPoweredOn
+    val operationMode = parameters["operationMode"]?.toInt()
+    val standalone = poweredOn && (operationMode?.let { it == 5 } ?: isNanoeStandalone)
+    val selectedMode = operationMode?.let {
+        if (it == 5) OperatingMode.FAN else OperatingMode.fromApi(it)
+    } ?: mode
+    val temperature = parameters["temperatureSet"]?.toDouble() ?: targetTemperature
+    val fanAutoMode = parameters["fanAutoMode"]?.toInt()
+    val verticalPosition = parameters["airSwingUD"]?.toInt()
+    val horizontalPosition = parameters["airSwingLR"]?.toInt()
+    return copy(
+        isPoweredOn = poweredOn,
+        mode = selectedMode,
+        fanSpeed = parameters["fanSpeed"]?.toInt()?.let(FanSpeed::fromApi) ?: fanSpeed,
+        verticalAirflowMode = when {
+            fanAutoMode == null -> verticalAirflowMode
+            fanAutoMode == 0 || fanAutoMode == 2 -> AirflowMode.AUTO
+            verticalPosition == 5 -> AirflowMode.SWING
+            verticalPosition != null -> AirflowMode.FIXED
+            verticalAirflowMode == AirflowMode.SWING -> AirflowMode.SWING
+            else -> AirflowMode.FIXED
+        },
+        horizontalAirflowMode = when {
+            fanAutoMode == null -> horizontalAirflowMode
+            fanAutoMode == 0 || fanAutoMode == 3 -> AirflowMode.AUTO
+            horizontalPosition == 5 -> AirflowMode.SWING
+            horizontalPosition != null -> AirflowMode.FIXED
+            horizontalAirflowMode == AirflowMode.SWING -> AirflowMode.SWING
+            else -> AirflowMode.FIXED
+        },
+        verticalAirflowPosition = verticalPosition?.takeUnless { it == 5 }
+            ?.let { airflowPositionFromApi(AirflowAxis.VERTICAL, it) } ?: verticalAirflowPosition,
+        horizontalAirflowPosition = horizontalPosition?.takeUnless { it == 5 }
+            ?.let { airflowPositionFromApi(AirflowAxis.HORIZONTAL, it) } ?: horizontalAirflowPosition,
+        targetTemperature = temperature,
+        normalTargetTemperature = if (temperature >= 16.0) temperature else normalTargetTemperature,
+        isQuietOperation = parameters["ecoMode"]?.toInt()?.let { it == 2 } ?: isQuietOperation,
+        isPowerfulOperation = parameters["ecoMode"]?.toInt()?.let { it == 1 } ?: isPowerfulOperation,
+        isNanoeXOn = parameters["nanoe"]?.toInt()?.let { it >= 2 } ?: isNanoeXOn,
+        isNanoeStandalone = standalone,
+        isInsideCleaningOn = parameters["insideCleaning"]?.toInt()?.let { it == 2 } ?: isInsideCleaningOn,
+        isFireplaceOn = parameters["fireplace"]?.toInt()?.let { it == 2 } ?: isFireplaceOn,
+        isMaintenanceHeating = poweredOn && !standalone &&
+            selectedMode == OperatingMode.HEAT && temperature in 8.0..15.0,
+    )
 }
 
 sealed interface HeatPumpAction {

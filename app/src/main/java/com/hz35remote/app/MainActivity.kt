@@ -190,9 +190,10 @@ private fun HeatPumpApp(
                     if (state.isConnected) {
                         var menuExpanded by remember { mutableStateOf(false) }
                         Switch(
-                            checked = state.isPoweredOn,
+                            checked = state.withPendingCommands().isPoweredOn,
                             onCheckedChange = { onAction(HeatPumpAction.TogglePower) },
                             modifier = Modifier.semantics { contentDescription = "Power" },
+                            enabled = !state.isBusy || state.pendingCommands.isNotEmpty(),
                         )
                         Box {
                             IconButton(onClick = { menuExpanded = true }) {
@@ -298,43 +299,20 @@ private fun HeatPumpControls(
     modifier: Modifier = Modifier,
 ) {
     var moreExpanded by rememberSaveable { mutableStateOf(false) }
-    val pendingMode = (state.pendingAction as? HeatPumpAction.SelectMode)?.mode
-    val displayedMode = pendingMode ?: state.mode
-    val pendingFanSpeed = (state.pendingAction as? HeatPumpAction.SelectFanSpeed)?.speed
-    val displayedFanSpeed = pendingFanSpeed ?: state.fanSpeed
-    val pendingAirflowMode = state.pendingAction as? HeatPumpAction.SelectAirflowMode
-    val pendingAirflowPosition = state.pendingAction as? HeatPumpAction.SelectAirflowPosition
-    val displayedVerticalAirflowMode = when {
-        pendingAirflowMode?.axis == AirflowAxis.VERTICAL -> pendingAirflowMode.mode
-        pendingAirflowPosition?.axis == AirflowAxis.VERTICAL -> AirflowMode.FIXED
-        else -> state.verticalAirflowMode
-    }
-    val displayedHorizontalAirflowMode = when {
-        pendingAirflowMode?.axis == AirflowAxis.HORIZONTAL -> pendingAirflowMode.mode
-        pendingAirflowPosition?.axis == AirflowAxis.HORIZONTAL -> AirflowMode.FIXED
-        else -> state.horizontalAirflowMode
-    }
-    val displayedVerticalAirflowPosition = if (
-        pendingAirflowPosition?.axis == AirflowAxis.VERTICAL
-    ) {
-        pendingAirflowPosition.position
-    } else {
-        state.verticalAirflowPosition
-    }
-    val displayedHorizontalAirflowPosition = if (
-        pendingAirflowPosition?.axis == AirflowAxis.HORIZONTAL
-    ) {
-        pendingAirflowPosition.position
-    } else {
-        state.horizontalAirflowPosition
-    }
+    val displayed = state.withPendingCommands()
+    val pendingActions = state.pendingCommands.map { it.action }
+    val displayedMode = displayed.mode
+    val pendingMode = displayedMode.takeIf { pendingActions.any { it is HeatPumpAction.SelectMode } }
+    val displayedFanSpeed = displayed.fanSpeed
+    val pendingFanSpeed = displayedFanSpeed.takeIf { pendingActions.any { it is HeatPumpAction.SelectFanSpeed } }
+    val pendingAirflowModes = pendingActions.filterIsInstance<HeatPumpAction.SelectAirflowMode>()
+    val pendingAirflowPositions = pendingActions.filterIsInstance<HeatPumpAction.SelectAirflowPosition>()
+    val displayedVerticalAirflowMode = displayed.verticalAirflowMode
+    val displayedHorizontalAirflowMode = displayed.horizontalAirflowMode
+    val displayedVerticalAirflowPosition = displayed.verticalAirflowPosition
+    val displayedHorizontalAirflowPosition = displayed.horizontalAirflowPosition
     val temperatureIsPending = state.pendingTargetTemperature != null
-    val hasAnimatedPendingAction = pendingMode != null ||
-        pendingFanSpeed != null ||
-        pendingAirflowMode != null ||
-        pendingAirflowPosition != null ||
-        temperatureIsPending
-    val pendingPulseAlpha = if (hasAnimatedPendingAction) {
+    val pendingPulseAlpha = if (state.pendingCommands.isNotEmpty()) {
         rememberInfiniteTransition(label = "Pending control").animateFloat(
             initialValue = 0.5f,
             targetValue = 1f,
@@ -347,41 +325,15 @@ private fun HeatPumpControls(
     } else {
         1f
     }
-    val displayedTemperature = state.pendingTargetTemperature ?: state.targetTemperature
-    val canAdjustTemperature = state.isConnected && state.isPoweredOn &&
-        (!state.isBusy || temperatureIsPending)
-    val displayedQuietOperation = when (state.pendingAction) {
-        HeatPumpAction.ToggleQuietOperation -> !state.isQuietOperation
-        HeatPumpAction.TogglePowerfulOperation -> false
-        else -> state.isQuietOperation
-    }
-    val displayedPowerfulOperation = when (state.pendingAction) {
-        HeatPumpAction.TogglePowerfulOperation -> !state.isPowerfulOperation
-        HeatPumpAction.ToggleQuietOperation -> false
-        else -> state.isPowerfulOperation
-    }
-    val displayedNanoeX = if (state.pendingAction == HeatPumpAction.ToggleNanoeX) {
-        !state.isNanoeXOn
-    } else {
-        state.isNanoeXOn
-    }
-    val displayedInsideCleaning = if (state.pendingAction == HeatPumpAction.ToggleInsideCleaning) {
-        !state.isInsideCleaningOn
-    } else {
-        state.isInsideCleaningOn
-    }
-    val displayedFireplace = if (state.pendingAction == HeatPumpAction.ToggleFireplace) {
-        !state.isFireplaceOn
-    } else {
-        state.isFireplaceOn
-    }
-    val displayedMaintenanceHeating = if (
-        state.pendingAction == HeatPumpAction.ToggleMaintenanceHeating
-    ) {
-        !state.isMaintenanceHeating
-    } else {
-        state.isMaintenanceHeating
-    }
+    val displayedTemperature = displayed.targetTemperature
+    val canSendCommands = state.isConnected && (!state.isBusy || state.pendingCommands.isNotEmpty())
+    val canAdjustTemperature = canSendCommands && displayed.isPoweredOn
+    val displayedQuietOperation = displayed.isQuietOperation
+    val displayedPowerfulOperation = displayed.isPowerfulOperation
+    val displayedNanoeX = displayed.isNanoeXOn
+    val displayedInsideCleaning = displayed.isInsideCleaningOn
+    val displayedFireplace = displayed.isFireplaceOn
+    val displayedMaintenanceHeating = displayed.isMaintenanceHeating
 
     Column(
         modifier = modifier
@@ -391,7 +343,7 @@ private fun HeatPumpControls(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         TemperatureHero(
-            state = state,
+            state = displayed,
             showTemperature = displayedMode != OperatingMode.FAN,
             displayedTemperature = displayedTemperature,
             temperatureIsPending = temperatureIsPending,
@@ -413,6 +365,7 @@ private fun HeatPumpControls(
                                 count = OperatingMode.entries.size,
                             ),
                             modifier = Modifier.weight(1f),
+                            enabled = canSendCommands,
                             colors = SegmentedButtonDefaults.colors(
                                 activeContainerColor = MaterialTheme.colorScheme.secondaryContainer.copy(
                                     alpha = if (pendingMode == mode) pendingPulseAlpha else 1f,
@@ -438,7 +391,7 @@ private fun HeatPumpControls(
                             count = fanSpeedDisplayOrder.size,
                         ),
                         modifier = Modifier.weight(1f),
-                        enabled = state.isPoweredOn,
+                        enabled = canSendCommands && displayed.isPoweredOn,
                         colors = SegmentedButtonDefaults.colors(
                             activeContainerColor = MaterialTheme.colorScheme.secondaryContainer.copy(
                                 alpha = if (pendingFanSpeed == speed) pendingPulseAlpha else 1f,
@@ -483,13 +436,15 @@ private fun HeatPumpControls(
                                 endLabel = "Up",
                                 mode = displayedVerticalAirflowMode,
                                 position = displayedVerticalAirflowPosition,
-                                pendingMode = pendingAirflowMode
-                                    ?.takeIf { it.axis == AirflowAxis.VERTICAL }
-                                    ?.mode,
-                                positionIsPending = pendingAirflowPosition
-                                    ?.axis == AirflowAxis.VERTICAL,
+                                pendingMode = displayedVerticalAirflowMode.takeIf {
+                                    pendingAirflowModes.any { it.axis == AirflowAxis.VERTICAL } ||
+                                        pendingAirflowPositions.any { it.axis == AirflowAxis.VERTICAL }
+                                },
+                                positionIsPending = pendingAirflowPositions.any {
+                                    it.axis == AirflowAxis.VERTICAL
+                                },
                                 pendingPulseAlpha = pendingPulseAlpha,
-                                enabled = state.isPoweredOn,
+                                enabled = canSendCommands && displayed.isPoweredOn,
                                 onModeSelected = { mode ->
                                     onAction(
                                         HeatPumpAction.SelectAirflowMode(
@@ -514,13 +469,15 @@ private fun HeatPumpControls(
                                 endLabel = "Right",
                                 mode = displayedHorizontalAirflowMode,
                                 position = displayedHorizontalAirflowPosition,
-                                pendingMode = pendingAirflowMode
-                                    ?.takeIf { it.axis == AirflowAxis.HORIZONTAL }
-                                    ?.mode,
-                                positionIsPending = pendingAirflowPosition
-                                    ?.axis == AirflowAxis.HORIZONTAL,
+                                pendingMode = displayedHorizontalAirflowMode.takeIf {
+                                    pendingAirflowModes.any { it.axis == AirflowAxis.HORIZONTAL } ||
+                                        pendingAirflowPositions.any { it.axis == AirflowAxis.HORIZONTAL }
+                                },
+                                positionIsPending = pendingAirflowPositions.any {
+                                    it.axis == AirflowAxis.HORIZONTAL
+                                },
                                 pendingPulseAlpha = pendingPulseAlpha,
-                                enabled = state.isPoweredOn,
+                                enabled = canSendCommands && displayed.isPoweredOn,
                                 onModeSelected = { mode ->
                                     onAction(
                                         HeatPumpAction.SelectAirflowMode(
@@ -548,7 +505,7 @@ private fun HeatPumpControls(
                             title = "Quiet operation",
                             supportingText = "Reduced operating sound",
                             checked = displayedQuietOperation,
-                            enabled = state.isPoweredOn,
+                            enabled = canSendCommands && displayed.isPoweredOn,
                             onToggle = { onAction(HeatPumpAction.ToggleQuietOperation) },
                         )
                         HorizontalDivider()
@@ -556,7 +513,7 @@ private fun HeatPumpControls(
                             title = "Powerful operation",
                             supportingText = "Maximum output for faster heating or cooling",
                             checked = displayedPowerfulOperation,
-                            enabled = state.isPoweredOn,
+                            enabled = canSendCommands && displayed.isPoweredOn,
                             onToggle = { onAction(HeatPumpAction.TogglePowerfulOperation) },
                         )
                         HorizontalDivider()
@@ -564,6 +521,7 @@ private fun HeatPumpControls(
                             title = "nanoe™ X",
                             supportingText = "Air purification, including standalone operation",
                             checked = displayedNanoeX,
+                            enabled = canSendCommands,
                             onToggle = { onAction(HeatPumpAction.ToggleNanoeX) },
                         )
                         HorizontalDivider()
@@ -571,6 +529,7 @@ private fun HeatPumpControls(
                             title = "Inside Cleaning",
                             supportingText = "On-demand internal cleaning cycle",
                             checked = displayedInsideCleaning,
+                            enabled = canSendCommands,
                             onToggle = { onAction(HeatPumpAction.ToggleInsideCleaning) },
                         )
                         HorizontalDivider()
@@ -578,9 +537,9 @@ private fun HeatPumpControls(
                             title = "Fireplace mode",
                             supportingText = "Circulates heat from another heat source",
                             checked = displayedFireplace,
-                            enabled = state.isPoweredOn &&
-                                state.mode == OperatingMode.HEAT &&
-                                !state.isMaintenanceHeating,
+                            enabled = canSendCommands && displayed.isPoweredOn &&
+                                displayed.mode == OperatingMode.HEAT &&
+                                !displayed.isMaintenanceHeating,
                             onToggle = { onAction(HeatPumpAction.ToggleFireplace) },
                         )
                         HorizontalDivider()
@@ -588,6 +547,7 @@ private fun HeatPumpControls(
                             title = "Maintenance heating",
                             supportingText = "8–15 °C frost-protection range",
                             checked = displayedMaintenanceHeating,
+                            enabled = canSendCommands,
                             onToggle = { onAction(HeatPumpAction.ToggleMaintenanceHeating) },
                         )
                     }
